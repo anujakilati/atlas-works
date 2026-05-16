@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import time
 from pipeline.roi_logic.zones import ProtectedZone
 from pipeline.state_machine.incident_sm import State

@@ -1,5 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Lock, Unlock, Video, UserCheck, AlertTriangle, KeyRound, Footprints } from "lucide-react";
+import { Video, Play } from "lucide-react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import {
+  fetchBubbleActivities,
+  formatActivityTime,
+  groupActivitiesByDay,
+  type CameraActivity,
+} from "@/lib/activities";
 
 export const Route = createFileRoute("/vault/$bubbleId/activity")({
   component: ActivityPage,
@@ -11,90 +18,173 @@ export const Route = createFileRoute("/vault/$bubbleId/activity")({
   }),
 });
 
-type Event = {
-  time: string;
-  title: string;
-  who: string;
-  type: "lock" | "unlock" | "motion" | "face" | "alert" | "key" | "ai";
-};
+type Filter = "all" | "ai" | "cameras";
 
-const groups: { day: string; events: Event[] }[] = [
-  {
-    day: "Today",
-    events: [
-      { time: "9:42 AM", title: "Front door unlocked", who: "Hanna · fingerprint", type: "unlock" },
-      { time: "9:41 AM", title: "Face recognized", who: "Hanna · 99% match", type: "face" },
-      { time: "8:15 AM", title: "Motion detected", who: "Backyard camera", type: "motion" },
-      { time: "7:03 AM", title: "Unknown person flagged", who: "AI · doorbell", type: "alert" },
-      { time: "6:30 AM", title: "Front door locked", who: "Auto · schedule", type: "lock" },
-    ],
-  },
-  {
-    day: "Yesterday",
-    events: [
-      { time: "11:12 PM", title: "Guardian armed", who: "Night mode", type: "ai" },
-      { time: "6:20 PM", title: "Package delivered", who: "Front porch", type: "motion" },
-      { time: "4:48 PM", title: "eKey sent to Alex", who: "Expires in 24h", type: "key" },
-      { time: "8:00 AM", title: "Front door unlocked", who: "PIN · 4-digit", type: "unlock" },
-    ],
-  },
-];
+function riskTone(risk: string) {
+  if (risk === "critical" || risk === "high") return "bg-danger/15 text-danger";
+  if (risk === "medium") return "bg-gold/15 text-gold";
+  return "bg-accent text-muted-foreground";
+}
 
-const iconFor: Record<Event["type"], typeof Lock> = {
-  lock: Lock, unlock: Unlock, motion: Footprints, face: UserCheck, alert: AlertTriangle, key: KeyRound, ai: Video,
-};
+function ActivityClip({
+  clipUrl,
+  previewUrl,
+}: {
+  clipUrl: string | null;
+  previewUrl: string | null;
+}) {
+  const [videoOk, setVideoOk] = useState(true);
 
-const toneFor: Record<Event["type"], string> = {
-  lock: "bg-accent text-foreground",
-  unlock: "bg-success/15 text-success",
-  motion: "bg-accent text-muted-foreground",
-  face: "bg-gold/15 text-gold",
-  alert: "bg-danger/15 text-danger",
-  key: "bg-gold/15 text-gold",
-  ai: "bg-accent text-foreground",
-};
+  if (!clipUrl && !previewUrl) return null;
+
+  let media: ReactNode = null;
+  if (clipUrl && videoOk) {
+    media = (
+      <video
+        key={clipUrl}
+        src={clipUrl}
+        poster={previewUrl ?? undefined}
+        controls
+        playsInline
+        muted
+        preload="metadata"
+        onError={() => setVideoOk(false)}
+        className="aspect-video w-full bg-black object-contain"
+      />
+    );
+  } else if (previewUrl) {
+    media = (
+      <img
+        src={previewUrl}
+        alt="Suspicious activity frames"
+        className="aspect-video w-full bg-black object-contain"
+      />
+    );
+  }
+
+  return (
+    <div className="mt-3 overflow-hidden rounded-xl border border-border bg-background/40">
+      {media}
+      <p className="flex items-center gap-1 px-2 py-1 text-[10px] text-muted-foreground">
+        <Play className="h-3 w-3" />
+        {clipUrl && videoOk ? "Condensed suspicious clip" : "Keyframe preview"}
+      </p>
+    </div>
+  );
+}
 
 function ActivityPage() {
+  const { bubbleId } = Route.useParams();
+  const [activities, setActivities] = useState<CameraActivity[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [filter, setFilter] = useState<Filter>("all");
+
+  const load = useCallback(() => {
+    setLoading(true);
+    void fetchBubbleActivities(bubbleId)
+      .then((list) => {
+        setActivities(list);
+        setError(null);
+      })
+      .catch((err) => {
+        setActivities([]);
+        setError(err instanceof Error ? err.message : "Could not load activity.");
+      })
+      .finally(() => setLoading(false));
+  }, [bubbleId]);
+
+  useEffect(() => {
+    load();
+    const id = setInterval(load, 20000);
+    return () => clearInterval(id);
+  }, [load]);
+
+  const filtered =
+    filter === "ai"
+      ? activities
+      : filter === "cameras"
+        ? activities
+        : activities;
+
+  const groups = groupActivitiesByDay(filtered);
+
   return (
     <div className="px-5 pt-12">
       <header>
         <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">Timeline</p>
         <h1 className="mt-1 font-display text-3xl">Activity</h1>
+        <p className="mt-2 text-xs text-muted-foreground">
+          Live cameras are scanned with YOLO; Nemotron summarizes suspicious clips.
+        </p>
       </header>
 
-      {/* filter chips */}
       <div className="mt-5 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        {["All", "Locks", "Cameras", "AI alerts", "Keys"].map((f, i) => (
+        {(
+          [
+            ["all", "All"],
+            ["ai", "AI alerts"],
+            ["cameras", "Cameras"],
+          ] as const
+        ).map(([key, label]) => (
           <button
-            key={f}
+            key={key}
+            type="button"
+            onClick={() => setFilter(key)}
             className={`shrink-0 rounded-full border px-4 py-1.5 text-xs ${
-              i === 0 ? "border-transparent bg-gradient-gold text-gold-foreground shadow-gold" : "border-border bg-card text-muted-foreground"
+              filter === key
+                ? "border-transparent bg-gradient-gold text-gold-foreground shadow-gold"
+                : "border-border bg-card text-muted-foreground"
             }`}
           >
-            {f}
+            {label}
           </button>
         ))}
       </div>
+
+      {error ? <p className="mt-4 text-sm text-danger">{error}</p> : null}
+      {loading ? <p className="mt-6 text-sm text-muted-foreground">Loading activity…</p> : null}
+
+      {!loading && !error && activities.length === 0 ? (
+        <p className="mt-6 text-sm text-muted-foreground">
+          No AI alerts yet. Keep a camera live on /device/live — the monitor analyzes each live feed.
+        </p>
+      ) : null}
 
       <div className="mt-6 space-y-7">
         {groups.map((g) => (
           <section key={g.day}>
             <h2 className="mb-3 text-xs uppercase tracking-[0.2em] text-muted-foreground">{g.day}</h2>
             <ol className="relative space-y-3 border-l border-border pl-5">
-              {g.events.map((e, i) => {
-                const Icon = iconFor[e.type];
+              {g.events.map((e) => {
+                const who =
+                  e.deviceName ??
+                  (typeof e.nemotronReport?.person_behavior === "string"
+                    ? e.nemotronReport.person_behavior
+                    : e.incidentType.replace(/_/g, " "));
                 return (
-                  <li key={i} className="relative">
+                  <li key={e.id} className="relative">
                     <span className="absolute -left-[27px] top-3 h-2 w-2 rounded-full bg-gold" />
-                    <div className="flex items-center gap-3 rounded-2xl border border-border bg-card p-3">
-                      <span className={`grid h-10 w-10 place-items-center rounded-xl ${toneFor[e.type]}`}>
-                        <Icon className="h-4 w-4" />
-                      </span>
-                      <div className="flex-1">
-                        <p className="text-sm">{e.title}</p>
-                        <p className="text-xs text-muted-foreground">{e.who}</p>
+                                    <div className="rounded-2xl border border-border bg-card p-3">
+                      <div className="flex items-start gap-3">
+                        <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${riskTone(e.riskLevel)}`}>
+                          <Video className="h-4 w-4" />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm">{e.title}</p>
+                          <p className="text-xs text-muted-foreground">{who}</p>
+                          {e.summary ? (
+                            <p className="mt-1 text-xs text-foreground/80">{e.summary}</p>
+                          ) : null}
+                          <p className="mt-1 text-[10px] uppercase tracking-wider text-muted-foreground">
+                            {e.riskLevel} · {Math.round(e.suspicionScore * 100)}% suspicion
+                          </p>
+                        </div>
+                        <span className="shrink-0 text-xs text-muted-foreground">
+                          {formatActivityTime(e.createdAt)}
+                        </span>
                       </div>
-                      <span className="text-xs text-muted-foreground">{e.time}</span>
+                      <ActivityClip clipUrl={e.clipPublicUrl} previewUrl={e.previewPublicUrl} />
                     </div>
                   </li>
                 );

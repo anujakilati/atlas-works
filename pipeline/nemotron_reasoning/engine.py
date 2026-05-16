@@ -3,6 +3,8 @@ Async Nemotron-VL reasoning engine.
 Runs in a background thread — never blocks the realtime loop.
 """
 
+from __future__ import annotations
+
 import json
 import os
 import queue

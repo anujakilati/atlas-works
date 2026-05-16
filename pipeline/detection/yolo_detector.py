@@ -18,6 +18,10 @@ class YOLODetector:
         self.conf  = conf
 
     def detect(self, frame: np.ndarray) -> list[Detection]:
+        if frame is None or frame.size == 0:
+            return []
+        if not frame.flags["C_CONTIGUOUS"]:
+            frame = np.ascontiguousarray(frame)
         results = self.model(frame, conf=self.conf, verbose=False)
         out = []
         if not results:

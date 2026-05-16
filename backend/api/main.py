@@ -1,12 +1,14 @@
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from backend.api.routes import router
+from backend.api.live_routes import router as live_router
 from backend.utils.logger import get_logger
 import os
 
 logger = get_logger('main')
 app = FastAPI(title='CCTV AI Analyzer')
 app.include_router(router, prefix='/api')
+app.include_router(live_router, prefix='/api')
 
 # Serve a tiny static UI for selecting videos and triggering analysis
 static_dir = os.path.join(os.path.dirname(__file__), 'static')

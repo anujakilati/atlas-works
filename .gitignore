@@ -33,6 +33,15 @@ dist-ssr
 
 .env
 
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
 # Local detection pipeline output (not app source)
 data/events.db
 storage/clips/
